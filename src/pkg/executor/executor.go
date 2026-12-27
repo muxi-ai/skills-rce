@@ -225,6 +225,9 @@ func writeBase64Files(dir string, files map[string]string) error {
 		if err != nil {
 			return fmt.Errorf("decode %s: %w", relPath, err)
 		}
+		if !filepath.IsLocal(relPath) {
+			return fmt.Errorf("invalid path: %q", relPath)
+		}
 		fullPath := filepath.Join(dir, relPath)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
 			return fmt.Errorf("mkdir for %s: %w", relPath, err)
