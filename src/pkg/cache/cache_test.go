@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -208,5 +209,44 @@ func TestManagerUpdateZip(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(dir, "s1", "a.txt"))
 	if string(data) != "updated" {
 		t.Fatalf("expected 'updated', got %q", string(data))
+	}
+}
+
+func TestManagerRejectsPathsOutsideCache(t *testing.T) {
+	root := t.TempDir()
+	m, err := NewManager(filepath.Join(root, "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := base64.StdEncoding.EncodeToString([]byte("data"))
+	if _, err := m.Upload("skill", "h1", map[string]string{"ok.txt": content}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"", ".", "..", "../other", "a/b"} {
+		if _, err := m.Upload(name, "h", map[string]string{"x": content}); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("Upload with name %q: expected ErrInvalidPath, got %v", name, err)
+		}
+		if _, err := m.UploadZip(name, "h", nil); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("UploadZip with name %q: expected ErrInvalidPath, got %v", name, err)
+		}
+	}
+
+	for _, path := range []string{"../../escaped.txt", "a/../../escaped.txt", "/tmp/escaped.txt"} {
+		files := map[string]string{path: content}
+		if _, err := m.Upload("skill", "h2", files); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("Upload with file %q: expected ErrInvalidPath, got %v", path, err)
+		}
+		if _, err := m.Update("skill", "h2", files); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("Update with file %q: expected ErrInvalidPath, got %v", path, err)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(root, "escaped.txt")); !os.IsNotExist(err) {
+		t.Error("a file was written outside the cache directory")
+	}
+	// A rejected upload must not remove the skill that was already cached.
+	if _, err := os.Stat(filepath.Join(m.Dir("skill"), "ok.txt")); err != nil {
+		t.Errorf("cached skill was lost: %v", err)
 	}
 }
