@@ -218,6 +218,21 @@ curl -X POST http://localhost:7891/skill/my-skill/run \
   -d '{"id": "test-2", "command": "python scripts/run.py input.csv", "input_files": {"input.csv": "<base64>"}}'
 ```
 
+Both `/run` and `/skill/{id}/run` accept an optional `env` map to inject environment variables into the subprocess:
+
+```json
+{
+  "id": "test-3",
+  "command": "python scripts/sync.py",
+  "env": {
+    "NOTION_KEY": "secret-abc123",
+    "SLACK_TOKEN": "xoxb-..."
+  }
+}
+```
+
+Env vars are passed only to the subprocess environment -- they are never stored, never written to disk, and are gone when the process exits.
+
 ### Response Format
 
 All execution endpoints return:
@@ -311,6 +326,15 @@ Server formations get Skills RCE automatically. Only configure `rce` if you need
 - Output truncated at 100KB
 - Zip uploads validated against path traversal attacks
 - No host filesystem access beyond mounted volumes
+
+### Network exposure
+
+> [!WARNING]
+> **Skills RCE is an internal service. Never expose it publicly.**
+>
+> The `env` field on execution requests carries plaintext values -- including secrets passed by the MUXI runtime for skills that need credentials. This channel is only safe when the runtime and skills-rce run in the same trust boundary (same host, Docker network, or private network).
+>
+> Always protect the service with `RCE_AUTH_TOKEN` and ensure it is not reachable from the public internet.
 
 ## License
 

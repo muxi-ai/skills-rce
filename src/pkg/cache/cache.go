@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,9 @@ import (
 	"strings"
 	"sync"
 )
+
+// ErrInvalidPath means that a skill name or file path would leave the cache directory.
+var ErrInvalidPath = errors.New("invalid path")
 
 type SkillInfo struct {
 	Name      string
@@ -38,6 +42,24 @@ func (m *Manager) skillDir(name string) string {
 	return filepath.Join(m.baseDir, name)
 }
 
+// checkName rejects names that do not map to a direct child of the cache directory.
+func checkName(name string) error {
+	if name == "" || name == "." || strings.ContainsAny(name, `/\`) || !filepath.IsLocal(name) {
+		return fmt.Errorf("%w: skill name %q", ErrInvalidPath, name)
+	}
+	return nil
+}
+
+// checkFiles rejects file paths that would be written outside the skill directory.
+func checkFiles(files map[string]string) error {
+	for relPath := range files {
+		if !filepath.IsLocal(relPath) {
+			return fmt.Errorf("%w: %q", ErrInvalidPath, relPath)
+		}
+	}
+	return nil
+}
+
 func (m *Manager) Get(name string) *SkillInfo {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -55,6 +77,9 @@ func (m *Manager) List() []string {
 }
 
 func (m *Manager) UploadZip(name, hash string, zipData []byte) (*SkillInfo, error) {
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
 	dir := m.skillDir(name)
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, fmt.Errorf("clean skill dir: %w", err)
@@ -76,6 +101,12 @@ func (m *Manager) UploadZip(name, hash string, zipData []byte) (*SkillInfo, erro
 }
 
 func (m *Manager) Upload(name, hash string, files map[string]string) (*SkillInfo, error) {
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	if err := checkFiles(files); err != nil {
+		return nil, err
+	}
 	dir := m.skillDir(name)
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, fmt.Errorf("clean skill dir: %w", err)
@@ -124,6 +155,9 @@ func (m *Manager) Update(name, hash string, files map[string]string) (*SkillInfo
 		return nil, nil
 	}
 
+	if err := checkFiles(files); err != nil {
+		return nil, err
+	}
 	dir := m.skillDir(name)
 	if err := m.writeFiles(dir, files); err != nil {
 		return nil, err
@@ -193,7 +227,7 @@ func (m *Manager) extractZip(dir string, zipData []byte) (int, error) {
 	for _, f := range r.File {
 		// Sanitize: reject absolute paths and path traversal
 		name := filepath.Clean(f.Name)
-		if strings.HasPrefix(name, "/") || strings.HasPrefix(name, "..") {
+		if !filepath.IsLocal(name) {
 			continue
 		}
 		fullPath := filepath.Join(dir, name)

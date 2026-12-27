@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -155,7 +156,7 @@ func (s *Server) handleSkillUpload(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		s.logger.Error().Err(err).Str("skill", id).Msg("skill upload failed")
-		RespondError(w, http.StatusInternalServerError, "upload failed: "+err.Error())
+		RespondError(w, cacheErrorStatus(err), "upload failed: "+err.Error())
 		return
 	}
 
@@ -222,7 +223,7 @@ func (s *Server) handleSkillUpdate(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		s.logger.Error().Err(err).Str("skill", id).Msg("skill update failed")
-		RespondError(w, http.StatusInternalServerError, "update failed: "+err.Error())
+		RespondError(w, cacheErrorStatus(err), "update failed: "+err.Error())
 		return
 	}
 	if info == nil {
@@ -296,4 +297,12 @@ func (s *Server) handleSkillRun(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Info().Str("id", req.ID).Str("status", result.Status).Int64("duration_ms", result.DurationMs).Msg("skill execution complete")
 	RespondJSON(w, http.StatusOK, result)
+}
+
+// cacheErrorStatus maps a cache error to an HTTP status: bad paths are the caller's fault.
+func cacheErrorStatus(err error) int {
+	if errors.Is(err, cache.ErrInvalidPath) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }

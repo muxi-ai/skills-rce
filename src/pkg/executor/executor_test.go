@@ -127,3 +127,17 @@ func TestRunUnsupportedLanguage(t *testing.T) {
 		t.Fatalf("expected error, got %s", result.Status)
 	}
 }
+
+func TestRunRejectsFilesOutsideWorkDir(t *testing.T) {
+	result := Run(&RunRequest{
+		ID:       "test-escape",
+		Language: "bash",
+		Code:     "echo should-not-run",
+		Files:    map[string]string{"../escaped.txt": base64.StdEncoding.EncodeToString([]byte("data"))},
+		Timeout:  10,
+	})
+
+	if result.Status != "error" || result.Stdout != "" {
+		t.Fatalf("expected the run to be rejected, got %+v", result)
+	}
+}
